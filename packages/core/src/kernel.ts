@@ -739,7 +739,8 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
       for (const lr of args.rooms) {
         if (!lr.door) continue;
         const room = made.get(lr.name)!;
-        const width = lr.kind === 'toilet' ? 750 : lr.kind === 'pooja' || lr.kind === 'other' ? 760 : lr.kind === 'service' ? 760 : 900;
+        const balcony = lr.kind === 'balcony';
+        const width = lr.kind === 'toilet' ? 750 : lr.kind === 'pooja' || lr.kind === 'other' ? 760 : lr.kind === 'service' ? 760 : balcony ? 1500 : 900;
         let placed = false;
         // The named target first; failing that any open zone it touches, so no room is left without a way in.
         // A pooja opens only off the living area (or else the kitchen), never a passage or a bedroom.
@@ -763,6 +764,15 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
           const nearStart = Math.abs(sd.s0 - tc) <= Math.abs(sd.s1 - tc);
           const margin = 60 + 115 / 2 + width / 2;
           let along = nearStart ? sd.s0 + margin : sd.s1 - margin;
+          if (balcony) {
+            // A balcony opens through a glazed sliding door in the middle of the wall it shares.
+            along = (sd.s0 + sd.s1) / 2;
+            const w = Math.round(Math.min(2100, sd.s1 - sd.s0 - 600));
+            const origin0 = horizontal ? lr.x0 : lr.y0;
+            model.openings.push({ id: ctx.newId('door'), label: `${lr.name} sliding door`, wallId: blockWallId(room.id, sd.side), kind: 'sliding', offset: Math.round(along - origin0), width: w, height: 2100, swingSide: 'left', hinge: 'start' });
+            placed = true;
+            break;
+          }
           if (lr.kind === 'toilet') {
             // A toilet is entered at the middle of its wall, facing the wash basin, clear of the WC and shower at the ends.
             const mid = horizontal ? (lr.x0 + lr.x1) / 2 : (lr.y0 + lr.y1) / 2;
@@ -836,7 +846,20 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
         const width = lr.kind === 'bedroom' ? 1500 : lr.kind === 'kitchen' ? 1200 : lr.kind === 'service' ? 1200 : 0;
         if (width) windowsFor(lr, `${lr.name} window`, width);
       }
-      for (const z of args.zones) if (/living|dining|hall/i.test(z.name) && Math.min(z.x1 - z.x0, z.y1 - z.y0) > 2400) windowsFor(z, `${z.name} window`, 1800);
+      for (const z of args.zones) if (/living|dining|hall|lounge/i.test(z.name) && Math.min(z.x1 - z.x0, z.y1 - z.y0) > 2400) windowsFor(z, `${z.name} window`, 1800);
+      // Balconies are open to the outside above a parapet: the outer wall in front of them is left open.
+      for (const lr of args.rooms.filter((r) => r.kind === 'balcony')) {
+        for (const w of ext) {
+          const h = Math.abs(w.a.y - w.b.y) < 1;
+          const onIt = h ? Math.abs(w.a.y - lr.y0) < 3 || Math.abs(w.a.y - lr.y1) < 3 : Math.abs(w.a.x - lr.x0) < 3 || Math.abs(w.a.x - lr.x1) < 3;
+          if (!onIt) continue;
+          const [lo, hi] = h ? [Math.max(lr.x0, Math.min(w.a.x, w.b.x)), Math.min(lr.x1, Math.max(w.a.x, w.b.x))] : [Math.max(lr.y0, Math.min(w.a.y, w.b.y)), Math.min(lr.y1, Math.max(w.a.y, w.b.y))];
+          if (hi - lo < 900) continue;
+          const a = h ? w.a.x : w.a.y;
+          const dir = Math.sign((h ? w.b.x : w.b.y) - a) || 1;
+          model.openings.push({ id: ctx.newId('open'), label: `${lr.name} (open above parapet)`, wallId: w.id, kind: 'opening', offset: Math.round(((lo + hi) / 2 - a) * dir), width: Math.round(hi - lo - 230), height: 2100, swingSide: 'left', hinge: 'start' });
+        }
+      }
       // Service area: its own door from outside when the brief asks for it.
       if (args.serviceDoor) {
         for (const lr of args.rooms.filter((r) => r.kind === 'service')) {
@@ -932,15 +955,30 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
     case 'add_floor': {
       const levels = levelsOf(model);
       if (!levels.length) throw new ModelError('This design has one floor. Make it a duplex or villa to add floors.');
-      if (levels.length >= 4) throw new ModelError('A duplex or villa can have up to four floors (G+3).');
-      // Build it over the top floor, then show it.
-      const top = levels.length - 1;
+      const hasTerrace = levels.some((l) => l.kind === 'terrace');
+      if (args.terrace) {
+        if (hasTerrace) throw new ModelError('There is already a roof terrace.');
+        const top = levels.length - 1;
+        if (activeLevel(model) !== top) switchLevel(model, top);
+        const plan = upperFloorFrom(model, 'Terrace', true);
+        levels.push({ id: `L${levels.length}`, name: args.name?.trim() || 'Terrace', kind: 'terrace', plan });
+        switchLevel(model, levels.length - 1);
+        for (const r of model.rooms) ctx.touch(r.id);
+        ctx.summary = 'Added the roof terrace: parapet walls all round, the staircase rising to a head room, open to the sky.';
+        break;
+      }
+      const floorsNow = levels.filter((l) => l.kind !== 'terrace').length;
+      if (floorsNow >= 4) throw new ModelError('A duplex or villa can have up to four floors (G+3).');
+      // Build it over the top floor (below the terrace, if there is one), then show it.
+      const top = floorsNow - 1;
       if (activeLevel(model) !== top) switchLevel(model, top);
-      const name = args.name?.trim() || FLOOR_NAMES[levels.length] || `Floor ${levels.length + 1}`;
+      const name = args.name?.trim() || FLOOR_NAMES[floorsNow] || `Floor ${floorsNow + 1}`;
       const plan = upperFloorFrom(model, name);
-      levels.push({ id: `L${levels.length}`, name, plan });
-      switchLevel(model, levels.length - 1);
-      model.structure = { ...(model.structure ?? {}), floors: levels.length };
+      const id = `L${Math.max(-1, ...levels.map((l) => Number(l.id.slice(1)) || 0)) + 1}`;
+      levels.splice(floorsNow, 0, { id, name, plan });
+      // The floor being edited moved up one place if it was the terrace (it isn't: it's `top`).
+      switchLevel(model, floorsNow);
+      model.structure = { ...(model.structure ?? {}), floors: floorsNow + 1 };
       for (const r of model.rooms) ctx.touch(r.id);
       ctx.summary = `Added the ${name.toLowerCase()}: same outer walls and staircase, with an open lounge to lay out.`;
       break;
@@ -954,7 +992,7 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
       const keepActive = activeLevel(model);
       levels.splice(args.floor, 1);
       model.activeLevel = keepActive > args.floor ? keepActive - 1 : keepActive;
-      model.structure = { ...(model.structure ?? {}), floors: levels.length };
+      model.structure = { ...(model.structure ?? {}), floors: levels.filter((l) => l.kind !== 'terrace').length };
       ctx.summary = `Removed the ${name.toLowerCase()}.`;
       break;
     }

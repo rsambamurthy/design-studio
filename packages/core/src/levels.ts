@@ -70,21 +70,24 @@ export function switchLevel(model: BuildingModel, i: number): void {
  * A new floor over `from`: the same outer walls and the same stair (and lift) in
  * the same place, with one open room inside to lay out. No doors or windows yet.
  */
-export function upperFloorFrom(from: BuildingModel, name: string): FloorPlan {
+export function upperFloorFrom(from: BuildingModel, name: string, terrace = false): FloorPlan {
+  // On a terrace the outer walls are 3' parapets (same line and thickness, so the stair head room still fits).
   const ext: Wall[] = structuredClone(from.walls.filter((w) => w.kind === 'external'));
   const ids = new Set(ext.map((w) => w.id));
   // The open room keeps the outer walls as its bounds.
   const open = from.rooms.find((r) => !r.block && Object.values(r.bounds).every((b) => ids.has(b)));
   const rooms: Room[] = [];
-  if (open) rooms.push({ ...structuredClone(open), id: 'r-1', name: 'Family lounge', kind: 'living' });
+  const label = terrace ? 'Open terrace' : 'Family lounge';
+  const kind: Room['kind'] = terrace ? 'balcony' : 'living';
+  if (open) rooms.push({ ...structuredClone(open), id: 'r-1', name: label, kind, wet: false });
   else if (ext.length) {
     const xs = ext.flatMap((w) => [w.a.x, w.b.x]);
     const ys = ext.flatMap((w) => [w.a.y, w.b.y]);
     const near = (pred: (w: Wall) => boolean) => ext.find(pred)!.id;
     rooms.push({
       id: 'r-1',
-      name: 'Family lounge',
-      kind: 'living',
+      name: label,
+      kind,
       bounds: {
         top: near((w) => w.a.y === Math.min(...ys) && w.b.y === Math.min(...ys)),
         bottom: near((w) => w.a.y === Math.max(...ys) && w.b.y === Math.max(...ys)),
@@ -102,4 +105,15 @@ export function upperFloorFrom(from: BuildingModel, name: string): FloorPlan {
 /** Where each floor's stair sits, to check they line up. */
 export function stairPositions(model: BuildingModel): { level: string; id: string; x: number; y: number; rotation: number }[] {
   return allFloors(model).flatMap((m, i) => (m.cores ?? []).filter((c) => c.kind === 'stair').map((c) => ({ level: levelsOf(model)[i]?.name ?? m.levelName, id: c.id, x: c.at.x, y: c.at.y, rotation: c.rotation })));
+}
+
+/** Is this model showing a roof terrace? */
+export function isTerrace(model: BuildingModel): boolean {
+  return levelsOf(model)[activeLevel(model)]?.kind === 'terrace';
+}
+
+/** Floors that are built (a roof terrace isn't a floor the columns carry). */
+export function builtFloors(model: BuildingModel): number {
+  const l = levelsOf(model);
+  return l.length ? l.filter((x) => x.kind !== 'terrace').length : 1;
 }

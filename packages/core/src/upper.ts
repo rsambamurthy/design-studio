@@ -38,7 +38,9 @@ function freeIntervals(x0: number, x1: number, y0: number, y1: number, cores: Re
 function bandsPlan(r: Rect, cores: Rect[], p: SchemeInput, two: boolean, backTop: boolean, names: ReturnType<typeof countsBelow>): LayoutPlan | undefined {
   const H = r.y1 - r.y0;
   const depthFt = Math.max(12, p.bedMin ? p.bedMin + 0.3 : 0);
-  let D = c(depthFt);
+  // A balcony runs along the outer wall in front of each bedroom: the band is that much deeper.
+  const balc = p.balconyBeds ? c(4) : 0;
+  let D = c(depthFt) + balc;
   const need = c(6);
   if (H - (two ? 2 : 1) * D < need) D = Math.floor((H - need) / (two ? 2 : 1));
   if (D < c(10)) return undefined;
@@ -125,7 +127,15 @@ function bandsPlan(r: Rect, cores: Rect[], p: SchemeInput, two: boolean, backTop
       const [ty0, ty1] = wet(tDepth);
       const rest = band.outer === 'top' ? [ty1, band.y1] : [band.y0, ty0];
       if (pc.kind === 'lounge') out.zones.push({ name: LOUNGE, x0, x1, y0: band.y0, y1: band.y1 });
-      else if (pc.kind === 'bed') out.rooms.push({ name: pc.u!.bed!, kind: 'bedroom', door: LOUNGE, x0, x1, y0: band.y0, y1: band.y1 });
+      else if (pc.kind === 'bed') {
+        if (balc) {
+          // Bedroom behind, balcony on the outer wall, the full width of the room.
+          const [by0, by1] = wet(balc);
+          const [ry0, ry1] = band.outer === 'top' ? [by1, band.y1] : [band.y0, by0];
+          out.rooms.push({ name: pc.u!.bed!, kind: 'bedroom', door: LOUNGE, x0, x1, y0: ry0, y1: ry1 });
+          out.rooms.push({ name: `Balcony ${pc.u!.bed!.replace(/^Master Bed$/, 'M').replace(/^Bed /, '')}`, kind: 'balcony', door: pc.u!.bed, x0, x1, y0: by0, y1: by1 });
+        } else out.rooms.push({ name: pc.u!.bed!, kind: 'bedroom', door: LOUNGE, x0, x1, y0: band.y0, y1: band.y1 });
+      }
       else if (pc.kind === 'toilet') {
         out.rooms.push({ name: toiletName(), kind: 'toilet', door: pc.u!.bed, x0, x1, y0: ty0, y1: ty1 });
         if (rest[1]! - rest[0]! > 1) out.rooms.push({ name: `Dress ${pc.u!.bed!.replace(/^Master Bed$/, 'M').replace(/^Bed /, '')}`, kind: 'other', door: pc.u!.bed, x0, x1, y0: rest[0]!, y1: rest[1]! });
@@ -148,7 +158,10 @@ function bandsPlan(r: Rect, cores: Rect[], p: SchemeInput, two: boolean, backTop
       for (const q of out.rooms) {
         q.door = swap(q.door);
         if (q.kind === 'bedroom') q.name = swap(q.name)!;
-        else if (/^Dress /.test(q.name)) q.name = q.name === `Dress M` ? `Dress ${tag(other)}` : q.name === `Dress ${tag(other)}` ? 'Dress M' : q.name;
+        else if (/^(Dress|Balcony) /.test(q.name)) {
+          const [w, t] = q.name.split(' ');
+          q.name = t === 'M' ? `${w} ${tag(other)}` : t === tag(other) ? `${w} M` : q.name;
+        }
       }
     }
   }
@@ -189,6 +202,7 @@ function upperPlan(model: BuildingModel, p: SchemeInput, flip: { x?: boolean; y?
   }
   out.zones = tidyZones(tidyZones(out.zones as LayoutZone[]));
   absorbDeadSpace(out);
+  if (p.balconyLounge) loungeBalcony(out, r0);
   out.rooms = out.rooms as LayoutRoom[];
   return out;
 }
@@ -222,3 +236,40 @@ export const UPPER_SCHEMES: Scheme[] = [
     plan: (m, p, f) => upperPlan(m, p, f, 'one'),
   },
 ];
+
+/** A balcony off the family lounge, where the lounge meets an outer wall: 4' deep, up to 14' long. */
+function loungeBalcony(out: LayoutPlan, r: Rect) {
+  type Hit = { z: LayoutZone; side: 'top' | 'bottom' | 'left' | 'right'; len: number };
+  const hits: Hit[] = [];
+  for (const z of out.zones.filter((q) => q.name === LOUNGE)) {
+    if (Math.abs(z.y0 - r.y0) < 3) hits.push({ z, side: 'top', len: z.x1 - z.x0 });
+    if (Math.abs(z.y1 - r.y1) < 3) hits.push({ z, side: 'bottom', len: z.x1 - z.x0 });
+    if (Math.abs(z.x0 - r.x0) < 3) hits.push({ z, side: 'left', len: z.y1 - z.y0 });
+    if (Math.abs(z.x1 - r.x1) < 3) hits.push({ z, side: 'right', len: z.y1 - z.y0 });
+  }
+  const h = hits.filter((x) => x.len >= c(8) && (x.side === 'top' || x.side === 'bottom' ? x.z.y1 - x.z.y0 : x.z.x1 - x.z.x0) >= c(4) + c(6)).sort((a, b) => b.len - a.len)[0];
+  if (!h) return;
+  const { z, side } = h;
+  const along = side === 'top' || side === 'bottom';
+  const len = Math.min(h.len, c(14));
+  const mid = along ? (z.x0 + z.x1) / 2 : (z.y0 + z.y1) / 2;
+  const a0 = Math.round(mid - len / 2);
+  const a1 = a0 + len;
+  const d = c(4);
+  const b: LayoutRoom = along
+    ? { name: 'Lounge balcony', kind: 'balcony', door: LOUNGE, x0: a0, x1: a1, y0: side === 'top' ? z.y0 : z.y1 - d, y1: side === 'top' ? z.y0 + d : z.y1 }
+    : { name: 'Lounge balcony', kind: 'balcony', door: LOUNGE, y0: a0, y1: a1, x0: side === 'left' ? z.x0 : z.x1 - d, x1: side === 'left' ? z.x0 + d : z.x1 };
+  // Cut the balcony out of the lounge: the strip beside it on either end, and the rest of the lounge behind.
+  const pieces: LayoutZone[] = [];
+  if (along) {
+    if (a0 > z.x0 + 1) pieces.push({ name: LOUNGE, x0: z.x0, x1: a0, y0: b.y0, y1: b.y1 });
+    if (a1 < z.x1 - 1) pieces.push({ name: LOUNGE, x0: a1, x1: z.x1, y0: b.y0, y1: b.y1 });
+    pieces.push(side === 'top' ? { name: LOUNGE, x0: z.x0, x1: z.x1, y0: b.y1, y1: z.y1 } : { name: LOUNGE, x0: z.x0, x1: z.x1, y0: z.y0, y1: b.y0 });
+  } else {
+    if (a0 > z.y0 + 1) pieces.push({ name: LOUNGE, y0: z.y0, y1: a0, x0: b.x0, x1: b.x1 });
+    if (a1 < z.y1 - 1) pieces.push({ name: LOUNGE, y0: a1, y1: z.y1, x0: b.x0, x1: b.x1 });
+    pieces.push(side === 'left' ? { name: LOUNGE, y0: z.y0, y1: z.y1, x0: b.x1, x1: z.x1 } : { name: LOUNGE, y0: z.y0, y1: z.y1, x0: z.x0, x1: b.x0 });
+  }
+  out.zones = [...out.zones.filter((q) => q !== z), ...pieces];
+  out.rooms.push(b);
+}

@@ -191,12 +191,13 @@ export default function Studio({ email, initial }: { email: string; initial: Des
   const hasBrief = briefNow.length > 0;
   const roomsMissing = briefNow.some((r) => r.item.type === 'count' && !r.met);
   const upperFloor = (model.levels?.length ?? 0) > 1 && (model.activeLevel ?? 0) > 0;
+  const onTerrace = model.levels?.[model.activeLevel ?? 0]?.kind === 'terrace';
   const noEntry = hasBrief && !upperFloor && !briefNow.some((r) => r.item.type === 'main_entry') ? 'Choose which way the main entrance faces in the Brief tab first.' : '';
   const briefUnmet = briefNow.some((r) => !r.met && !r.empty);
   const agentBusy = runActive ? 'An agent is working; keep or discard its result first.' : previewOpt ? 'Use or leave the option you are previewing first.' : viewing ? 'You are viewing an old revision.' : busy || runBusy || optionsBusy ? 'Working…' : '';
   const agents: { key: string; label: string; why: string; go: () => void }[] = [
-    { key: 'layout', label: 'Lay out the rooms', why: agentBusy || (!hasBrief ? 'Choose the rooms in the Brief tab and save the brief first.' : noEntry), go: () => { setTab('brief'); void makeOptions(true); } },
-    { key: 'options', label: 'Give me options', why: agentBusy || (!hasBrief ? 'Choose the rooms in the Brief tab and save the brief first.' : noEntry), go: () => { setTab('brief'); void makeOptions(); } },
+    { key: 'layout', label: 'Lay out the rooms', why: agentBusy || (onTerrace ? 'The roof terrace has no rooms to lay out. Switch to a floor.' : !hasBrief ? 'Choose the rooms in the Brief tab and save the brief first.' : noEntry), go: () => { setTab('brief'); void makeOptions(true); } },
+    { key: 'options', label: 'Give me options', why: agentBusy || (onTerrace ? 'The roof terrace has no rooms to lay out. Switch to a floor.' : !hasBrief ? 'Choose the rooms in the Brief tab and save the brief first.' : noEntry), go: () => { setTab('brief'); void makeOptions(); } },
     { key: 'brief', label: 'Meet the brief', why: agentBusy || (!hasBrief ? 'Save a brief in the Brief tab first.' : roomsMissing ? 'Lay out the rooms first; this adjusts a laid-out plan.' : !briefUnmet ? 'The brief is already met.' : ''), go: () => { setTab('brief'); void startFix('brief'); } },
     { key: 'fix', label: 'Fix the issues', why: agentBusy || (counts.error + counts.warning === 0 ? 'No errors or warnings to fix.' : ''), go: () => void startFix('fix') },
     { key: 'budget', label: 'Fit my budget', why: agentBusy, go: () => { setTab('cost'); setPlanMode('plan'); } },
@@ -787,9 +788,14 @@ export default function Studio({ email, initial }: { email: string; initial: Des
                   {l.name}
                 </button>
               ))}
-              {model.levels!.length < 4 && (
+              {model.levels!.filter((l) => l.kind !== 'terrace').length < 4 && (
                 <button type="button" className="floor-add" disabled={busy || !!viewing || !!preview} title="Add a floor on top: same outer walls and staircase" onClick={() => void applyOps('Add a floor', [{ op: 'add_floor', args: {} }], false)}>
                   + Add floor
+                </button>
+              )}
+              {!model.levels!.some((l) => l.kind === 'terrace') && (
+                <button type="button" className="floor-add" disabled={busy || !!viewing || !!preview} title="Add the roof terrace: parapet walls, the stair head room, open to the sky" onClick={() => void applyOps('Add a roof terrace', [{ op: 'add_floor', args: { terrace: true } }], false)}>
+                  + Add terrace
                 </button>
               )}
               {(model.activeLevel ?? 0) > 0 && (
@@ -801,7 +807,7 @@ export default function Studio({ email, initial }: { email: string; initial: Des
                     if (window.confirm(`Remove the ${model.levelName.toLowerCase()} and everything on it? You can undo this.`)) void applyOps(`Remove the ${model.levelName.toLowerCase()}`, [{ op: 'remove_floor', args: { floor: model.activeLevel ?? 0 } }], false);
                   }}
                 >
-                  Remove this floor
+                  {onTerrace ? 'Remove the terrace' : 'Remove this floor'}
                 </button>
               )}
             </div>
@@ -1378,6 +1384,8 @@ function BriefPanel({
   const [facing, setFacing] = useState((saved.find((i) => i.type === 'main_entry')?.facing as string | undefined) ?? '');
   const minItem = has('min_size', 'bedrooms');
   const [minOn, setMinOn] = useState(!!minItem);
+  const [balBeds, setBalBeds] = useState(!!saved.find((i) => i.type === 'balcony' && /bed/i.test(i.rooms)));
+  const [balLounge, setBalLounge] = useState(!!saved.find((i) => i.type === 'balcony' && !/bed/i.test(i.rooms)));
   const [minW, setMinW] = useState(minItem?.width ?? "10'");
   const [minD, setMinD] = useState(minItem?.depth ?? "11'");
 
@@ -1395,6 +1403,8 @@ function BriefPanel({
       setWet(true);
       setKitchen('');
       setPooja('');
+      setBalBeds(true);
+      setBalLounge(true);
       return;
     }
     setBeds(n);
@@ -1423,8 +1433,11 @@ function BriefPanel({
     ...(minOn ? [{ type: 'min_size', rooms: 'bedrooms', width: minW, depth: minD }] : []),
     ...(serviceEntry ? [{ type: 'service_entry', rooms: 'service', entry: serviceEntry }] : []),
     ...(facing ? [{ type: 'main_entry', rooms: 'house', facing }] : []),
+    ...(upper && balBeds ? [{ type: 'balcony', rooms: 'bedrooms' }] : []),
+    ...(upper && balLounge ? [{ type: 'balcony', rooms: 'lounge' }] : []),
   ];
   const savedFacing = upper || saved.some((i) => i.type === 'main_entry');
+  const terraceHere = model.levels?.[model.activeLevel ?? 0]?.kind === 'terrace';
   const canon = (list: BriefItemInput[]) =>
     list
       .map((i) => Object.entries(i).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}=${String(v)}`).sort().join('&'))
@@ -1446,7 +1459,8 @@ function BriefPanel({
   return (
     <div className="brief-panel">
       <p className="brief-intro">Say what the house needs and save it. The agent adds the missing rooms and rearranges the plan to meet the rest. You keep or discard the result.</p>
-      {(model.levels?.length ?? 0) > 1 && <p className="brief-floor">Brief for the <strong>{model.levelName.toLowerCase()}</strong>. Each floor has its own brief; switch floors above the plan.</p>}
+      {terraceHere && <p className="brief-floor">This is the <strong>roof terrace</strong>: parapet walls all round and the staircase head room, open to the sky. There are no rooms to lay out here.</p>}
+      {(model.levels?.length ?? 0) > 1 && !terraceHere && <p className="brief-floor">Brief for the <strong>{model.levelName.toLowerCase()}</strong>. Each floor has its own brief; switch floors above the plan.</p>}
       <div className="brief-sub">Rooms {upper ? 'this floor' : 'the plan'} needs <span className="brief-presets">{[2, 3, 4].map((n) => <button key={n} type="button" onClick={() => preset(n)}>{upper ? `${n} suites` : `${n} BHK`}</button>)}</span></div>
       <div className="brief-counts">
         {stepper('Bedrooms', beds, setBeds, 6)}
@@ -1461,6 +1475,10 @@ function BriefPanel({
         <label><input type="checkbox" checked={windows} onChange={(e) => setWindows(e.target.checked)} /> Every bedroom has a window</label>
         <label><input type="checkbox" checked={attached} onChange={(e) => setAttached(e.target.checked)} /> Every bedroom has an attached toilet</label>
         <label><input type="checkbox" checked={wet} onChange={(e) => setWet(e.target.checked)} /> Toilets and kitchen on an outer wall (pipes)</label>
+        {upper && (<>
+        <label><input type="checkbox" checked={balBeds} onChange={(e) => setBalBeds(e.target.checked)} /> Every bedroom has a balcony</label>
+        <label><input type="checkbox" checked={balLounge} onChange={(e) => setBalLounge(e.target.checked)} /> A balcony off the family lounge</label>
+        </>)}
         {!upper && (<>
         <label className="brief-row">
           <input type="checkbox" checked={!!kitchen} onChange={(e) => setKitchen(e.target.checked ? 'south-east' : '')} /> Kitchen in the
@@ -1504,10 +1522,10 @@ function BriefPanel({
         <button type="button" className="btn-secondary btn-sm" disabled={busy || running || !dirty} onClick={() => onSave(items)}>
           Save brief
         </button>
-        <button type="button" className="btn-primary btn-sm" disabled={busy || running || dirty || saved.length === 0 || !savedFacing || optionsBusy} onClick={onLayout} title={dirty ? 'Save the brief first' : !savedFacing ? 'Choose which way the main entrance faces first' : 'Lay out the whole plan from the brief'}>
+        <button type="button" className="btn-primary btn-sm" disabled={busy || running || dirty || saved.length === 0 || !savedFacing || optionsBusy || terraceHere} onClick={onLayout} title={dirty ? 'Save the brief first' : !savedFacing ? 'Choose which way the main entrance faces first' : 'Lay out the whole plan from the brief'}>
           {optionsBusy ? 'Laying out…' : '✦ Lay out the rooms'}
         </button>
-        <button type="button" className="btn-secondary btn-sm" disabled={busy || running || dirty || saved.length === 0 || !savedFacing || optionsBusy} onClick={onOptions} title={!savedFacing ? 'Choose which way the main entrance faces first' : 'Three different layouts side by side'}>
+        <button type="button" className="btn-secondary btn-sm" disabled={busy || running || dirty || saved.length === 0 || !savedFacing || optionsBusy || terraceHere} onClick={onOptions} title={!savedFacing ? 'Choose which way the main entrance faces first' : 'Three different layouts side by side'}>
           ✦ Give me options
         </button>
         {!missing && applicable > 0 && met < applicable && (

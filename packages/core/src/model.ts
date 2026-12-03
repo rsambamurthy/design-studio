@@ -171,6 +171,8 @@ export interface FloorPlan {
 export interface Level {
   id: string;
   name: string;
+  /** A roof terrace: parapet walls and the stair head room, open to the sky. */
+  kind?: 'floor' | 'terrace';
   plan?: FloorPlan;
 }
 

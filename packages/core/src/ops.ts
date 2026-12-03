@@ -74,7 +74,7 @@ export const OperationSchemas = {
       items: z
         .array(
           z.object({
-            type: z.enum(['count', 'outer_wall', 'window', 'attached_toilet', 'zone', 'min_size', 'next_to', 'service_entry', 'main_entry']),
+            type: z.enum(['count', 'outer_wall', 'window', 'attached_toilet', 'zone', 'min_size', 'next_to', 'service_entry', 'main_entry', 'balcony']),
             rooms: z.string().describe('"bedrooms", "toilets", "wet rooms", "habitable", a room kind like "kitchen" or "pooja", or a room name'),
             zone: z.enum(['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'centre']).optional(),
             width: z.string().optional(),
@@ -102,7 +102,10 @@ export const OperationSchemas = {
     .object({ floor: z.number().int().min(0).max(3).describe('0 = ground floor, 1 = first floor…') })
     .describe('Show and edit another floor of a duplex or villa. Every later edit applies to that floor.'),
   add_floor: z
-    .object({ name: z.string().optional().describe('e.g. "First floor"; defaults to the next floor name') })
+    .object({
+      name: z.string().optional().describe('e.g. "First floor"; defaults to the next floor name'),
+      terrace: z.boolean().optional().describe('Add the roof terrace on top: parapet walls, the stair head room, open to the sky'),
+    })
     .describe('Add a floor on top of a duplex or villa: same outer walls, the stair in the same place, an open lounge to lay out.'),
   remove_floor: z
     .object({ floor: z.number().int().min(1).max(3).describe('Floor to remove (never the ground floor)') })

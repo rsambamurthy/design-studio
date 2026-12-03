@@ -10,6 +10,7 @@
  * extra columns split spans longer than MAX_SPAN, and columns are kept out
  * of door and window openings.
  */
+import { builtFloors } from './levels';
 import { blockWallRects } from './blocks';
 import { roomClearRect } from './geometry';
 import { openArea } from './kernel';
@@ -162,7 +163,7 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Settings saved on the design, over the defaults. */
 export function structureSettings(model: BuildingModel): StructureSettings {
-  return { ...DEFAULT_STRUCTURE, ...(model.levels?.length ? { floors: model.levels.length } : {}), ...(model.structure?.floors ? { floors: model.structure.floors } : {}), ...(model.structure?.sbc ? { sbc: model.structure.sbc } : {}) };
+  return { ...DEFAULT_STRUCTURE, ...(model.levels?.length ? { floors: builtFloors(model) } : {}), ...(model.structure?.floors ? { floors: model.structure.floors } : {}), ...(model.structure?.sbc ? { sbc: model.structure.sbc } : {}) };
 }
 
 export function generateStructure(model: BuildingModel, settings: StructureSettings = structureSettings(model)): Structure {

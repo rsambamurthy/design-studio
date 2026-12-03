@@ -30,6 +30,8 @@ export const BriefItemSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('service_entry'), rooms, entry: z.enum(['kitchen', 'outside']) }),
   // The direction the house's main entrance faces: the owner's choice, never assumed.
   z.object({ type: z.literal('main_entry'), rooms, facing: z.enum(['north', 'east', 'south', 'west']) }),
+  // Balconies: one for every bedroom (rooms "bedrooms") or one off the family lounge / living (rooms "lounge").
+  z.object({ type: z.literal('balcony'), rooms }),
 ]);
 export type BriefItem = z.infer<typeof BriefItemSchema>;
 
@@ -74,7 +76,11 @@ export function roomZone(model: BuildingModel, room: Room): Zone {
 
 function onOuterWall(model: BuildingModel, r: Room): boolean {
   const sides = ['top', 'bottom', 'left', 'right'] as const;
-  if (r.block) return sides.some((s) => fixedWallUnder(model, r, s)?.kind === 'external');
+  if (r.block) {
+    if (sides.some((s) => fixedWallUnder(model, r, s)?.kind === 'external')) return true;
+    // A room that opens onto its own balcony on the outer wall counts as on the outer wall.
+    return sides.some((s) => coincidentSides(model, r, s).some((c) => c.room.kind === 'balcony' && (['top', 'bottom', 'left', 'right'] as const).some((t) => fixedWallUnder(model, c.room, t)?.kind === 'external')));
+  }
   return sides.some((s) => model.walls.find((w) => w.id === r.bounds[s])?.kind === 'external');
 }
 
@@ -120,6 +126,8 @@ export function briefLabel(item: BriefItem): string {
       return item.entry === 'outside' ? 'Service area with its own outside door' : 'Service area entered from the kitchen';
     case 'main_entry':
       return `Main entrance facing ${item.facing}`;
+    case 'balcony':
+      return /bed/i.test(item.rooms) ? 'Every bedroom has a balcony' : 'A balcony off the family lounge';
   }
 }
 
@@ -158,10 +166,20 @@ export function checkBrief(model: BuildingModel, brief: Brief | undefined = read
       const why = !side ? `This layout has no living-area wall on the ${item.facing} side for the main door` : `The main door faces ${facing}`;
       return { item, label: briefLabel(item), met: ok, failing: ok ? [] : [{ roomId: 'main-door', name: 'Main door', why }], empty: false };
     }
+    if (item.type === 'balcony' && !/bed/i.test(item.rooms)) {
+      const open = model.rooms.filter((q) => !q.block);
+      const ok = model.rooms.some((b) => b.kind === 'balcony' && b.block && !model.rooms.some((q) => q.kind === 'bedroom' && doorBetweenRooms(model, b, q)) && open.length > 0);
+      return { item, label: briefLabel(item), met: ok, failing: ok ? [] : [{ roomId: 'lounge', name: 'Lounge', why: 'No balcony opens off the family lounge' }], empty: false };
+    }
     const failing: BriefResult['failing'] = [];
     for (const r of targets) {
       let why: string | undefined;
       switch (item.type) {
+        case 'balcony': {
+          const has = model.rooms.some((b) => b.kind === 'balcony' && touches(model, r, b) && doorBetweenRooms(model, r, b));
+          if (!has) why = `${r.name} has no balcony`;
+          break;
+        }
         case 'outer_wall':
           if (!onOuterWall(model, r)) why = `${r.name} isn't on an outer wall`;
           break;
@@ -216,7 +234,7 @@ export function readBrief(model: BuildingModel): Brief | undefined {
 function doorBetweenRooms(model: BuildingModel, a: Room, b: Room): boolean {
   return (['top', 'bottom', 'left', 'right'] as const).some((s) => {
     const shared = a.block && b.block ? coincidentSides(model, a, s).some((c) => c.room.id === b.id) : false;
-    return shared && roomOpeningsOn(model, a, s).some((o) => o.kind === 'door' || o.kind === 'opening');
+    return shared && roomOpeningsOn(model, a, s).some((o) => o.kind === 'door' || o.kind === 'opening' || o.kind === 'sliding');
   });
 }
 

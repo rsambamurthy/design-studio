@@ -284,14 +284,14 @@ function PlanContent({ model, changedIds, issues, onEdit, bounds, selectedId, on
       {/* Rooms (fills only; labels are drawn last so furniture never hides them) */}
       {[...model.rooms].sort((a, b) => Number(!!a.block) - Number(!!b.block)).map((r) => {
         const c = roomClearRect(model, r);
-        return <rect key={r.id} transform={shift(r.id)} x={c.x0} y={c.y0} width={c.x1 - c.x0} height={c.y1 - c.y0} className={`room ${r.wet ? 'wet' : ''} ${r.kind === 'stair' || r.kind === 'lift' ? 'core-room' : ''} ${changedIds.has(r.id) ? 'hot' : ''}`} />;
+        return <rect key={r.id} transform={shift(r.id)} x={c.x0} y={c.y0} width={c.x1 - c.x0} height={c.y1 - c.y0} className={`room ${r.wet ? 'wet' : ''} ${r.kind === 'stair' || r.kind === 'lift' ? 'core-room' : ''} ${r.kind === 'balcony' ? 'open-air' : ''} ${changedIds.has(r.id) ? 'hot' : ''}`} />;
       })}
 
       {/* Walls */}
       {model.walls.map((wl) => (
         <g key={wl.id} data-id={wl.id} transform={shift(wl.id)} className={onEdit ? `drag wall-grab ${Math.abs(wl.a.y - wl.b.y) < 1 ? 'wall-h' : 'wall-v'}` : undefined} onPointerDown={(e) => dragWall(e, wl.id)}>
           <title>{onEdit ? 'Drag to move this wall' : undefined}</title>
-          <line x1={wl.a.x} y1={wl.a.y} x2={wl.b.x} y2={wl.b.y} strokeWidth={wl.thickness} strokeLinecap="square" className={`wall ${changedIds.has(wl.id) || preview?.id === wl.id ? 'hot' : ''}`} />
+          <line x1={wl.a.x} y1={wl.a.y} x2={wl.b.x} y2={wl.b.y} strokeWidth={wl.thickness} strokeLinecap="square" className={`wall ${model.levels?.[model.activeLevel ?? 0]?.kind === 'terrace' && wl.kind === 'external' ? 'parapet' : ''} ${changedIds.has(wl.id) || preview?.id === wl.id ? 'hot' : ''}`} />
           {onEdit && <line x1={wl.a.x} y1={wl.a.y} x2={wl.b.x} y2={wl.b.y} strokeWidth={Math.max(wl.thickness + 500, 600)} className="hit" />}
         </g>
       ))}

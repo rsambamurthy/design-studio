@@ -155,6 +155,9 @@ export interface SchemeInput {
   serviceEntry?: 'kitchen' | 'outside';
   /** Plan side the main entrance must be on (from the owner's chosen direction). */
   entrySide?: 'top' | 'bottom' | 'left' | 'right';
+  /** Upper floors: a balcony for every bedroom, and/or one off the family lounge. */
+  balconyBeds?: boolean;
+  balconyLounge?: boolean;
 }
 
 export interface Scheme {
@@ -416,6 +419,8 @@ export function schemeInput(model: BuildingModel): SchemeInput {
     ...(bedMin ? { bedMin } : {}),
     serviceEntry: se?.entry === 'outside' ? 'outside' : 'kitchen',
     ...(entrySide ? { entrySide } : {}),
+    ...(items.some((i) => i.type === 'balcony' && /bed/i.test(i.rooms)) ? { balconyBeds: true } : {}),
+    ...(items.some((i) => i.type === 'balcony' && !/bed/i.test(i.rooms)) ? { balconyLounge: true } : {}),
   };
 }
 

@@ -7,7 +7,8 @@
  * Rates are indicative Chennai figures (2026) for a typical RCC framed
  * house; every rate can be overridden.
  */
-import { allFloors } from './levels';
+import { allFloors, isTerrace } from './levels';
+import { coreFootprint } from './cores';
 import { blockWallRects } from './blocks';
 import { roomClearRect } from './geometry';
 import { openArea } from './kernel';
@@ -105,7 +106,9 @@ export function measure(model: BuildingModel): Quantities {
 
 /** Quantities for one floor's plan. */
 export function measureFloor(model: BuildingModel): Quantities {
-  const H = FLOOR_HEIGHT;
+  // A roof terrace has 3' parapets, and only the stair head room is built up.
+  const terrace = isTerrace(model);
+  const H = terrace ? 1000 : FLOOR_HEIGHT;
   const ext = model.walls.filter((w) => w.kind === 'external');
   let builtUp = 0;
   if (ext.length) {
@@ -114,6 +117,11 @@ export function measureFloor(model: BuildingModel): Quantities {
     const ys = ext.flatMap((w) => [w.a.y, w.b.y]);
     builtUp = (Math.max(...xs) - Math.min(...xs) + 2 * t) * (Math.max(...ys) - Math.min(...ys) + 2 * t);
   }
+  if (terrace) builtUp = (model.cores ?? []).reduce((a, c) => {
+    const f = coreFootprint(c);
+    const t = 2 * (c.enclosure?.thickness ?? 0);
+    return a + (f.x1 - f.x0 + t) * (f.y1 - f.y0 + t);
+  }, 0);
   const openingArea = (wallId: string) => model.openings.filter((o) => o.wallId === wallId && o.kind !== 'opening').reduce((a, o) => a + o.width * o.height, 0) + model.openings.filter((o) => o.wallId === wallId && o.kind === 'opening').reduce((a, o) => a + o.width * 2100, 0);
 
   let v230 = 0;
