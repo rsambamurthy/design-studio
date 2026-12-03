@@ -37,7 +37,13 @@ export default function NewDesign({ onCreate, busy }: { onCreate: (body: Record<
   const [error, setError] = useState('');
   const [bedrooms, setBedrooms] = useState(0); // 0 = decide from the plinth
   const [toilets, setToilets] = useState(0); // 0 = as the layout comes
+  // Independent house (one floor), duplex / villa (a plan per floor, private stair) or stilt + floors (common core).
+  const [btype, setBtype] = useState<'house' | 'duplex' | 'stilt'>('house');
   const [floors, setFloors] = useState(1); // 1 = ground only
+  const pickType = (t: 'house' | 'duplex' | 'stilt') => {
+    setBtype(t);
+    setFloors(t === 'house' ? 1 : 2);
+  };
   const [lift, setLift] = useState(false); // optional, only with more than one floor
 
   function len(label: string, v: string, allowEmpty = false): string | null {
@@ -73,7 +79,7 @@ export default function NewDesign({ onCreate, busy }: { onCreate: (body: Record<
       return siteOps;
   }
 
-  const counts = () => ({ ...(template !== 'shell' && template === 'auto' && bedrooms ? { bedrooms } : {}), ...(template !== 'shell' && toilets ? { toilets } : {}), floors, lift: floors > 1 && lift });
+  const counts = () => ({ ...(template !== 'shell' && template === 'auto' && bedrooms ? { bedrooms } : {}), ...(template !== 'shell' && toilets ? { toilets } : {}), floors, lift: floors > 1 && lift, buildingType: btype });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -116,7 +122,7 @@ export default function NewDesign({ onCreate, busy }: { onCreate: (body: Record<
     } catch {
       return null;
     }
-  }, [withPlot, ew, ns, setbacks, access, trees, template, bedrooms, toilets, floors, lift]);
+  }, [withPlot, ew, ns, setbacks, access, trees, template, bedrooms, toilets, floors, lift, btype]);
 
   const tplSize = (id: string) => {
     const r = buildingOuterRect(models[id]!);
@@ -158,15 +164,27 @@ export default function NewDesign({ onCreate, busy }: { onCreate: (body: Record<
 
       <div className="nd-rooms">
         <div>
+          <div className="nd-label">Building type</div>
+          <div className="chips" role="radiogroup" aria-label="Building type">
+            {([['house', 'Independent house'], ['duplex', 'Duplex / villa'], ['stilt', 'Stilt + floors']] as const).map(([v, label]) => (
+              <button type="button" key={v} role="radio" aria-checked={btype === v} className={`chip ${btype === v ? 'on' : ''}`} onClick={() => pickType(v)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {btype !== 'house' && (
+        <div>
           <div className="nd-label">Floors</div>
           <div className="chips" role="radiogroup" aria-label="Floors">
-            {[1, 2, 3, 4].map((n) => (
+            {(btype === 'duplex' ? [2, 3] : [2, 3, 4]).map((n) => (
               <button type="button" key={n} role="radio" aria-checked={floors === n} className={`chip ${floors === n ? 'on' : ''}`} onClick={() => setFloors(n)}>
                 {n === 1 ? 'Ground only' : `G + ${n - 1}`}
               </button>
             ))}
           </div>
         </div>
+        )}
         {floors > 1 && (
           <div>
             <div className="nd-label">Lift (optional)</div>
@@ -179,7 +197,13 @@ export default function NewDesign({ onCreate, busy }: { onCreate: (body: Record<
             </div>
           </div>
         )}
-        <p className="nd-hint">{floors > 1 ? 'More than one floor brings a staircase. The stair and lift are their own walled units; when there is a lobby they open into it, and you can move each of them.' : 'Ground only: no staircase or lift.'}</p>
+        <p className="nd-hint">
+          {btype === 'house'
+            ? 'One floor: no staircase or lift.'
+            : btype === 'duplex'
+              ? 'A plan for each floor, joined by a private staircase from the living area. The stair stays in the same place on every floor; switch floors above the plan.'
+              : 'Parking on stilts with floors above, reached by a common staircase (and lift) opening into a lobby. You can move each of them.'}
+        </p>
       </div>
 
       {template === 'shell' ? (

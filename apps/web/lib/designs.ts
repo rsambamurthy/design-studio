@@ -76,6 +76,8 @@ export interface NewDesignInput {
   floors?: unknown;
   /** Optional lift (only with more than one floor). */
   lift?: unknown;
+  /** house | duplex | stilt */
+  buildingType?: unknown;
 }
 
 export async function createDesign(userId: string, input: NewDesignInput): Promise<string> {
@@ -104,6 +106,7 @@ export async function createDesign(userId: string, input: NewDesignInput): Promi
       core: ['both', 'stair', 'none'].includes(String(input.core)) ? (input.core as 'both' | 'stair' | 'none') : undefined,
       floors: count(input.floors, 4),
       lift: input.lift === true,
+      buildingType: ['house', 'duplex', 'stilt'].includes(String(input.buildingType)) ? (input.buildingType as 'house' | 'duplex' | 'stilt') : undefined,
     }));
   } catch (err) {
     throw new AuthError(err instanceof Error ? err.message : String(err));

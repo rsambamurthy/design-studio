@@ -18,7 +18,7 @@ import { compassToSide } from './site';
 const FT = 304.8;
 const WALL = 115;
 /** Centre-line size for a clear size in feet. */
-const c = (clearFt: number) => Math.round(clearFt * FT + WALL);
+export const c = (clearFt: number) => Math.round(clearFt * FT + WALL);
 
 export interface LayoutRoom {
   name: string;
@@ -162,6 +162,8 @@ export interface Scheme {
   name: string;
   description: string;
   build: (w: number, d: number, p: SchemeInput) => Node;
+  /** A scheme that lays itself out (upper floors, which work around a fixed stair). */
+  plan?: (model: BuildingModel, p: SchemeInput, flip: { x?: boolean; y?: boolean }) => LayoutPlan;
 }
 
 /**
@@ -170,7 +172,7 @@ export interface Scheme {
  */
 /** A bedroom side: the scheme's own minimum, or the brief's minimum if larger. */
 // (A little over, since a room against a 9" outer wall loses more to the wall than one between partitions.)
-const bm = (p: SchemeInput, own: number) => Math.max(own, p.bedMin ? p.bedMin + 0.3 : 0);
+export const bm = (p: SchemeInput, own: number) => Math.max(own, p.bedMin ? p.bedMin + 0.3 : 0);
 
 const bedName = (i: number) => (i === 0 ? 'Master Bed' : `Bed ${i + 1}`);
 
@@ -287,7 +289,7 @@ export const SCHEMES: Scheme[] = [
 ];
 
 /** Merge touching pieces of the same zone into the fewest rectangles worth labelling. */
-function tidyZones(zs: LayoutZone[]): LayoutZone[] {
+export function tidyZones(zs: LayoutZone[]): LayoutZone[] {
   const out: LayoutZone[] = [];
   for (const z of zs) {
     const m = out.find((o) => o.name === z.name && ((o.x0 === z.x0 && o.x1 === z.x1 && (o.y1 === z.y0 || o.y0 === z.y1)) || (o.y0 === z.y0 && o.y1 === z.y1 && (o.x1 === z.x0 || o.x0 === z.x1))));
@@ -312,6 +314,7 @@ export function shellRect(model: BuildingModel): Rect | undefined {
 
 /** Lay a scheme out in the building. */
 export function planScheme(model: BuildingModel, scheme: Scheme, input: SchemeInput, flip: { x?: boolean; y?: boolean } = {}): LayoutPlan {
+  if (scheme.plan) return scheme.plan(model, input, flip);
   const want = input.entrySide;
   if (!want) return planOriented(model, scheme, input, flip);
   // The owner's entrance direction: the scheme's front faces it; if this scheme's living area
@@ -430,7 +433,7 @@ const touchLen = (a: Rect, b: Rect): number => {
  * beside them that shares their whole side (a toilet grows, a kitchen
  * widens) so the plan has no unusable space.
  */
-function absorbDeadSpace(out: LayoutPlan) {
+export function absorbDeadSpace(out: LayoutPlan) {
   for (let pass = 0; pass < 8; pass++) {
     // Zones that touch along a door's width are one open space.
     const zs = out.zones;

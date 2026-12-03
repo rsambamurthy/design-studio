@@ -508,3 +508,13 @@ button.tab { background: none; border: none; cursor: pointer; font-family: inher
 .agents-bar > *, .palette > * { flex: none; }
 @media (max-width: 900px) { .view-btns { display: none; } }
 .side-card .side-tabs { padding-right: 66px; }
+
+/* Floors of a duplex or villa. */
+.floor-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 0 10px; border-bottom: 1px solid var(--color-border); margin-bottom: 8px; }
+.floor-title { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-muted); margin-right: 4px; }
+.floor-tab { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--color-border); background: #fff; color: var(--color-text, #1f2330); cursor: pointer; }
+.floor-tab.on { background: var(--theme-accent, #2d2a7a); border-color: var(--theme-accent, #2d2a7a); color: #fff; cursor: default; opacity: 1; }
+.floor-tab:not(.on):hover { border-color: var(--theme-accent, #2d2a7a); color: var(--theme-accent, #2d2a7a); }
+.floor-add { font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 10px; border-radius: 999px; border: 1px dashed var(--color-border); background: none; color: var(--color-muted); cursor: pointer; }
+.floor-add:hover { color: var(--theme-accent, #2d2a7a); border-color: var(--theme-accent, #2d2a7a); }
+.brief-floor { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--theme-accent-light, #eef0f7); font-size: 12.5px; }

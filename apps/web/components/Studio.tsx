@@ -190,7 +190,8 @@ export default function Studio({ email, initial }: { email: string; initial: Des
   const briefNow = checkBrief(design.model);
   const hasBrief = briefNow.length > 0;
   const roomsMissing = briefNow.some((r) => r.item.type === 'count' && !r.met);
-  const noEntry = hasBrief && !briefNow.some((r) => r.item.type === 'main_entry') ? 'Choose which way the main entrance faces in the Brief tab first.' : '';
+  const upperFloor = (model.levels?.length ?? 0) > 1 && (model.activeLevel ?? 0) > 0;
+  const noEntry = hasBrief && !upperFloor && !briefNow.some((r) => r.item.type === 'main_entry') ? 'Choose which way the main entrance faces in the Brief tab first.' : '';
   const briefUnmet = briefNow.some((r) => !r.met && !r.empty);
   const agentBusy = runActive ? 'An agent is working; keep or discard its result first.' : previewOpt ? 'Use or leave the option you are previewing first.' : viewing ? 'You are viewing an old revision.' : busy || runBusy || optionsBusy ? 'Working…' : '';
   const agents: { key: string; label: string; why: string; go: () => void }[] = [
@@ -770,6 +771,41 @@ export default function Studio({ email, initial }: { email: string; initial: Des
               {agentWhy} <button type="button" className="link-btn" onClick={() => setAgentWhy('')}>OK</button>
             </p>
           )}
+          {(model.levels?.length ?? 0) > 1 && (
+            <div className="floor-bar" role="tablist" aria-label="Floors">
+              <span className="floor-title">Floors</span>
+              {model.levels!.map((l, i) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={(model.activeLevel ?? 0) === i}
+                  className={`floor-tab ${(model.activeLevel ?? 0) === i ? 'on' : ''}`}
+                  disabled={busy || !!viewing || !!preview || (model.activeLevel ?? 0) === i}
+                  onClick={() => void applyOps(`Show the ${l.name.toLowerCase()}`, [{ op: 'switch_floor', args: { floor: i } }], false)}
+                >
+                  {l.name}
+                </button>
+              ))}
+              {model.levels!.length < 4 && (
+                <button type="button" className="floor-add" disabled={busy || !!viewing || !!preview} title="Add a floor on top: same outer walls and staircase" onClick={() => void applyOps('Add a floor', [{ op: 'add_floor', args: {} }], false)}>
+                  + Add floor
+                </button>
+              )}
+              {(model.activeLevel ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className="floor-add danger-text"
+                  disabled={busy || !!viewing || !!preview}
+                  onClick={() => {
+                    if (window.confirm(`Remove the ${model.levelName.toLowerCase()} and everything on it? You can undo this.`)) void applyOps(`Remove the ${model.levelName.toLowerCase()}`, [{ op: 'remove_floor', args: { floor: model.activeLevel ?? 0 } }], false);
+                  }}
+                >
+                  Remove this floor
+                </button>
+              )}
+            </div>
+          )}
           <div className="canvas-head">
             <div className="view-btns" role="group" aria-label="Layout of the screen">
               {!panelShown && !focus && (
@@ -1345,7 +1381,22 @@ function BriefPanel({
   const [minW, setMinW] = useState(minItem?.width ?? "10'");
   const [minD, setMinD] = useState(minItem?.depth ?? "11'");
 
+  // On an upper floor of a duplex the brief is for that floor: bedroom suites, no kitchen or entrance.
+  const upper = (model.levels?.length ?? 0) > 1 && (model.activeLevel ?? 0) > 0;
   const preset = (n: number) => {
+    if (upper) {
+      setBeds(n);
+      setToilets(n);
+      setKitchens(0);
+      setPoojas(0);
+      setOuter(true);
+      setWindows(true);
+      setAttached(true);
+      setWet(true);
+      setKitchen('');
+      setPooja('');
+      return;
+    }
     setBeds(n);
     setToilets(n);
     setKitchens(1);
@@ -1373,7 +1424,7 @@ function BriefPanel({
     ...(serviceEntry ? [{ type: 'service_entry', rooms: 'service', entry: serviceEntry }] : []),
     ...(facing ? [{ type: 'main_entry', rooms: 'house', facing }] : []),
   ];
-  const savedFacing = saved.some((i) => i.type === 'main_entry');
+  const savedFacing = upper || saved.some((i) => i.type === 'main_entry');
   const canon = (list: BriefItemInput[]) =>
     list
       .map((i) => Object.entries(i).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}=${String(v)}`).sort().join('&'))
@@ -1395,12 +1446,13 @@ function BriefPanel({
   return (
     <div className="brief-panel">
       <p className="brief-intro">Say what the house needs and save it. The agent adds the missing rooms and rearranges the plan to meet the rest. You keep or discard the result.</p>
-      <div className="brief-sub">Rooms the plan needs <span className="brief-presets">{[2, 3, 4].map((n) => <button key={n} type="button" onClick={() => preset(n)}>{n} BHK</button>)}</span></div>
+      {(model.levels?.length ?? 0) > 1 && <p className="brief-floor">Brief for the <strong>{model.levelName.toLowerCase()}</strong>. Each floor has its own brief; switch floors above the plan.</p>}
+      <div className="brief-sub">Rooms {upper ? 'this floor' : 'the plan'} needs <span className="brief-presets">{[2, 3, 4].map((n) => <button key={n} type="button" onClick={() => preset(n)}>{upper ? `${n} suites` : `${n} BHK`}</button>)}</span></div>
       <div className="brief-counts">
         {stepper('Bedrooms', beds, setBeds, 6)}
         {stepper('Toilets', toilets, setToilets, 8)}
-        {stepper('Kitchen', kitchens, setKitchens, 2)}
-        {stepper('Pooja', poojas, setPoojas, 1)}
+        {!upper && stepper('Kitchen', kitchens, setKitchens, 2)}
+        {!upper && stepper('Pooja', poojas, setPoojas, 1)}
         {stepper('Store', stores, setStores, 2)}
       </div>
       <div className="brief-sub">What every room must have</div>
@@ -1409,6 +1461,7 @@ function BriefPanel({
         <label><input type="checkbox" checked={windows} onChange={(e) => setWindows(e.target.checked)} /> Every bedroom has a window</label>
         <label><input type="checkbox" checked={attached} onChange={(e) => setAttached(e.target.checked)} /> Every bedroom has an attached toilet</label>
         <label><input type="checkbox" checked={wet} onChange={(e) => setWet(e.target.checked)} /> Toilets and kitchen on an outer wall (pipes)</label>
+        {!upper && (<>
         <label className="brief-row">
           <input type="checkbox" checked={!!kitchen} onChange={(e) => setKitchen(e.target.checked ? 'south-east' : '')} /> Kitchen in the
           <select value={kitchen || 'south-east'} disabled={!kitchen} onChange={(e) => setKitchen(e.target.value)} aria-label="Kitchen zone">
@@ -1421,12 +1474,14 @@ function BriefPanel({
             {ZONE_NAMES.map((z) => <option key={z} value={z}>{z}</option>)}
           </select>
         </label>
+        </>)}
         <label className="brief-row">
           <input type="checkbox" checked={minOn} onChange={(e) => setMinOn(e.target.checked)} /> Every bedroom at least
           <input value={minW} onChange={(e) => setMinW(e.target.value)} disabled={!minOn} aria-label="Minimum bedroom width" /> ×
           <input value={minD} onChange={(e) => setMinD(e.target.value)} disabled={!minOn} aria-label="Minimum bedroom depth" />
         </label>
       </div>
+      {!upper && (<>
       <div className="brief-sub">Main entrance faces</div>
       <div className="chips" role="radiogroup" aria-label="Main entrance faces">
         {(['north', 'east', 'south', 'west'] as const).map((v) => (
@@ -1444,6 +1499,7 @@ function BriefPanel({
           </button>
         ))}
       </div>
+      </>)}
       <div className="brief-btns">
         <button type="button" className="btn-secondary btn-sm" disabled={busy || running || !dirty} onClick={() => onSave(items)}>
           Save brief

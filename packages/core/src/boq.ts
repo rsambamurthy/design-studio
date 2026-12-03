@@ -7,6 +7,7 @@
  * Rates are indicative Chennai figures (2026) for a typical RCC framed
  * house; every rate can be overridden.
  */
+import { allFloors } from './levels';
 import { blockWallRects } from './blocks';
 import { roomClearRect } from './geometry';
 import { openArea } from './kernel';
@@ -92,7 +93,18 @@ function roomsOnWall(model: BuildingModel, wallId: string): Room[] {
   return model.rooms.filter((r) => !r.block && Object.values(r.bounds).includes(wallId));
 }
 
+/** Quantities for the whole building: every floor of a duplex or villa added up. */
 export function measure(model: BuildingModel): Quantities {
+  const floors = allFloors(model);
+  if (floors.length === 1) return measureFloor(floors[0]!);
+  const qs = floors.map(measureFloor);
+  const out = { ...qs[0]! };
+  for (const q of qs.slice(1)) for (const k of Object.keys(out) as (keyof Quantities)[]) out[k] = r2(out[k] + q[k]);
+  return out;
+}
+
+/** Quantities for one floor's plan. */
+export function measureFloor(model: BuildingModel): Quantities {
   const H = FLOOR_HEIGHT;
   const ext = model.walls.filter((w) => w.kind === 'external');
   let builtUp = 0;

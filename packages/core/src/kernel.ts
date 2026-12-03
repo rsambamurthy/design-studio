@@ -56,6 +56,7 @@ import { generateStructure } from './structure';
 import { BriefSchema, briefLabel } from './brief';
 import { CORNERS, DEFAULT_FLOOR_HEIGHT, LIFT_SHAFTS, coreFootprint, coresOf, enclosureOf, placeInCorner, settleCore, sizeStair, type Corner } from './cores';
 import { formatLength, parseLength } from './units';
+import { FLOOR_NAMES, activeLevel, levelsOf, switchLevel, upperFloorFrom } from './levels';
 
 export interface OpResult {
   model: BuildingModel;
@@ -719,7 +720,9 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
       // Stairs and lifts stay (they are the building's, not the layout's); they are stood again after.
       const keepCores = coresOf(model).map((c) => structuredClone(c));
       model.cores = [];
-      host.name = 'Living / Dining';
+      // On an upper floor the stair comes up from below: it stays exactly where it is.
+      const upper = levelsOf(model).length > 1 && activeLevel(model) > 0;
+      host.name = upper ? 'Family lounge' : 'Living / Dining';
       const made = new Map<string, Room>();
       for (const lr of args.rooms) {
         const room: Room = { id: ctx.newId('r'), name: lr.name, kind: lr.kind, wet: lr.kind === 'toilet' || lr.kind === 'kitchen' || lr.kind === 'service', bounds: blockBounds('x'), block: { x0: Math.round(lr.x0), y0: Math.round(lr.y0), x1: Math.round(lr.x1), y1: Math.round(lr.y1), thickness: 115 } };
@@ -880,7 +883,9 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
       }
       Object.assign(model, fitOutAll(model));
       // Stand the stair and lift again: beside a lobby if the layout has one, else near the foyer / living area.
-      if (keepCores.length) {
+      if (keepCores.length && upper) {
+        model.cores = keepCores.map((c) => ({ ...c, roomId: host.id }));
+      } else if (keepCores.length) {
         const lobby = model.rooms.find((r) => r.kind === 'lobby' && r.block);
         const near = args.zones.find((z) => z.name === 'Foyer') ?? args.zones.find((z) => z.name === 'Living') ?? args.zones[0];
         const px = near ? (near.x0 + near.x1) / 2 : 0;
@@ -911,6 +916,56 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
       const beds = args.rooms.filter((r) => r.kind === 'bedroom').length;
       const toilets = args.rooms.filter((r) => r.kind === 'toilet').length;
       ctx.summary = `Laid out ${beds} bedroom${beds === 1 ? '' : 's'}, ${toilets} toilet${toilets === 1 ? '' : 's'}, ${args.rooms.filter((r) => !['bedroom', 'toilet'].includes(r.kind)).map((r) => r.name.toLowerCase()).join(', ')} with ${[...new Set(args.zones.map((z) => z.name.toLowerCase()))].join(', ')} as open space.`;
+      break;
+    }
+
+    case 'switch_floor': {
+      const levels = levelsOf(model);
+      if (!levels.length) throw new ModelError('This design has one floor. Make it a duplex or villa to add floors.');
+      if (args.floor >= levels.length) throw new ModelError(`There is no ${FLOOR_NAMES[args.floor] ?? `floor ${args.floor + 1}`} yet.`);
+      switchLevel(model, args.floor);
+      for (const r of model.rooms) ctx.touch(r.id);
+      ctx.summary = `Now showing the ${levels[args.floor]!.name.toLowerCase()}.`;
+      break;
+    }
+
+    case 'add_floor': {
+      const levels = levelsOf(model);
+      if (!levels.length) throw new ModelError('This design has one floor. Make it a duplex or villa to add floors.');
+      if (levels.length >= 4) throw new ModelError('A duplex or villa can have up to four floors (G+3).');
+      // Build it over the top floor, then show it.
+      const top = levels.length - 1;
+      if (activeLevel(model) !== top) switchLevel(model, top);
+      const name = args.name?.trim() || FLOOR_NAMES[levels.length] || `Floor ${levels.length + 1}`;
+      const plan = upperFloorFrom(model, name);
+      levels.push({ id: `L${levels.length}`, name, plan });
+      switchLevel(model, levels.length - 1);
+      model.structure = { ...(model.structure ?? {}), floors: levels.length };
+      for (const r of model.rooms) ctx.touch(r.id);
+      ctx.summary = `Added the ${name.toLowerCase()}: same outer walls and staircase, with an open lounge to lay out.`;
+      break;
+    }
+
+    case 'remove_floor': {
+      const levels = levelsOf(model);
+      if (args.floor === 0 || args.floor >= levels.length) throw new ModelError('Only an upper floor that exists can be removed.');
+      const name = levels[args.floor]!.name;
+      if (activeLevel(model) === args.floor) switchLevel(model, args.floor - 1);
+      const keepActive = activeLevel(model);
+      levels.splice(args.floor, 1);
+      model.activeLevel = keepActive > args.floor ? keepActive - 1 : keepActive;
+      model.structure = { ...(model.structure ?? {}), floors: levels.length };
+      ctx.summary = `Removed the ${name.toLowerCase()}.`;
+      break;
+    }
+
+    case 'rename_floor': {
+      const levels = levelsOf(model);
+      if (!levels[args.floor]) throw new ModelError('No such floor.');
+      const old = levels[args.floor]!.name;
+      levels[args.floor]!.name = args.name.trim();
+      if (activeLevel(model) === args.floor) model.levelName = args.name.trim();
+      ctx.summary = `Renamed ${old} to ${args.name.trim()}.`;
       break;
     }
 
@@ -1338,6 +1393,8 @@ export function applyOperation(input: BuildingModel, operation: Operation): OpRe
     }
   }
 
+  // A duplex's stair rises through every floor: wherever it is moved, it moves on all of them.
+  if (op !== 'switch_floor' && op !== 'add_floor') syncStairs(model, ctx);
   model.revision = input.revision + 1;
   return { model, summary: ctx.summary, assumptions: ctx.assumptions, changedIds: [...ctx.changed] };
 }
@@ -2671,4 +2728,24 @@ export function roomSizeText(model: BuildingModel, room: Room): string {
 
 export function itemRect(f: FurnitureItem): Rect {
   return itemFootprint(f);
+}
+
+/** Copy the stair's (and lift's) position on this floor to the same stair on the other floors. */
+function syncStairs(model: BuildingModel, ctx: { note(s: string): void }): void {
+  const levels = levelsOf(model);
+  if (levels.length < 2) return;
+  const here = coresOf(model);
+  let moved = false;
+  levels.forEach((l, i) => {
+    if (i === activeLevel(model) || !l.plan) return;
+    for (const c of l.plan.cores ?? []) {
+      const h = here.find((x) => x.id === c.id);
+      if (!h) continue;
+      if (h.at.x !== c.at.x || h.at.y !== c.at.y || h.rotation !== c.rotation || h.width !== c.width || h.length !== c.length) {
+        Object.assign(c, { at: { ...h.at }, rotation: h.rotation, width: h.width, length: h.length, ...(h.stair ? { stair: { ...h.stair } } : {}) });
+        moved = true;
+      }
+    }
+  });
+  if (moved) ctx.note('The staircase moved on every floor, so it still lines up.');
 }

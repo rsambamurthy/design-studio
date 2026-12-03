@@ -98,6 +98,16 @@ export const OperationSchemas = {
       serviceDoor: z.boolean().optional().describe('Give the service area its own door from outside'),
     })
     .describe('Replace every room block with a complete layout (wall centre-line rectangles, door targets, open zones). Used by layout options; prefer smaller edits in conversation.'),
+  switch_floor: z
+    .object({ floor: z.number().int().min(0).max(3).describe('0 = ground floor, 1 = first floor…') })
+    .describe('Show and edit another floor of a duplex or villa. Every later edit applies to that floor.'),
+  add_floor: z
+    .object({ name: z.string().optional().describe('e.g. "First floor"; defaults to the next floor name') })
+    .describe('Add a floor on top of a duplex or villa: same outer walls, the stair in the same place, an open lounge to lay out.'),
+  remove_floor: z
+    .object({ floor: z.number().int().min(1).max(3).describe('Floor to remove (never the ground floor)') })
+    .describe('Remove an upper floor and everything on it.'),
+  rename_floor: z.object({ floor: z.number().int().min(0).max(3), name: z.string().min(1).max(40) }).describe('Rename a floor.'),
   set_structure: z
     .object({
       floors: z.number().int().min(1).max(4).optional().describe('Floors the columns carry: 1 = ground only, 2 = G+1…'),

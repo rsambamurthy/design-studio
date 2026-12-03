@@ -5,6 +5,8 @@
  * the checks, and kept only if the plan got better and stayed inside the
  * guard rails (no rooms removed, room sizes within 6", site untouched).
  */
+import { activeLevel } from './levels';
+import { UPPER_SCHEMES } from './upper';
 import { runChecks, type Issue } from './checks';
 import { checkBrief, countKind, readBrief, roomZone, selectRooms, type BriefItem } from './brief';
 import { planScheme, schemeInput, SCHEMES, type Scheme } from './schemes';
@@ -815,7 +817,7 @@ export interface LayoutOption {
  * (central foyer, bedroom wing, split bedrooms), trying each scheme's mirror
  * images and keeping the one that best meets the brief; best scheme first.
  */
-export async function layoutOptions(start: BuildingModel, schemes: Scheme[] = SCHEMES): Promise<LayoutOption[]> {
+export async function layoutOptions(start: BuildingModel, schemes: Scheme[] = activeLevel(start) > 0 ? UPPER_SCHEMES : SCHEMES): Promise<LayoutOption[]> {
   const input = schemeInput(start);
   const out: LayoutOption[] = [];
   for (const scheme of schemes) {

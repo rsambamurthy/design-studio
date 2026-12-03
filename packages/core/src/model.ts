@@ -156,8 +156,34 @@ export interface Site {
   buildingOffset: Point;
 }
 
+/** What one floor holds. The floor being edited lives in the model's own fields; the rest wait here. */
+export interface FloorPlan {
+  walls: Wall[];
+  openings: Opening[];
+  rooms: Room[];
+  furniture: FurnitureItem[];
+  cores?: CoreElement[];
+  zones?: { name: string; x0: number; y0: number; x1: number; y1: number }[];
+  brief?: { items: { type: string; rooms: string; [k: string]: string }[] };
+}
+
+/** One floor of a duplex or villa. `plan` is empty for the floor being edited (its contents are the model's own fields). */
+export interface Level {
+  id: string;
+  name: string;
+  plan?: FloorPlan;
+}
+
+export type BuildingType = 'house' | 'duplex' | 'stilt';
+
 export interface BuildingModel {
   schema: 1;
+  /** Independent house (one floor), duplex / villa (a plan per floor, private stair) or stilt + floors (common core). */
+  buildingType?: BuildingType;
+  /** Floors of a duplex or villa, ground first. Absent for a one-floor plan. */
+  levels?: Level[];
+  /** Index into `levels` of the floor whose plan is in the model's own fields. */
+  activeLevel?: number;
   /** Optional until the user enters a plot. */
   site?: Site;
   id: string;

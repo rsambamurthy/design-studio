@@ -11,6 +11,7 @@ import { MAX_RISER, coresOf, enclosureOf } from './cores';
 import { blocksOverlap, coincidentSides } from './blocks';
 import { roomOpeningsOn } from './kernel';
 import { formatLength } from './units';
+import { activeLevel, allFloors, levelsOf } from './levels';
 
 export type Severity = 'error' | 'warning' | 'advisory';
 
@@ -97,6 +98,7 @@ export function runChecks(model: BuildingModel): Issue[] {
 
   issues.push(...coreChecks(model, swings));
   issues.push(...entranceChecks(model));
+  issues.push(...floorChecks(model));
   issues.push(...plumbingChecks(model));
   issues.push(...blockChecks(model));
   issues.push(...siteChecks(model));
@@ -429,6 +431,47 @@ function entranceChecks(model: BuildingModel): Issue[] {
   const floors = model.structure?.floors ?? ((model.cores ?? []).some((c) => c.kind === 'stair') ? 2 : 1);
   for (const c of model.cores ?? []) {
     if (c.kind === 'lift' && floors <= 1) out.push({ code: 'core.lift-single-floor', severity: 'advisory', message: `${c.label} in a single-floor design: a lift is only needed when there is more than one floor.`, entityIds: [c.id], at: c.at });
+  }
+  return out;
+}
+
+/**
+ * Floors of a duplex or villa: the stair must be on every floor in the same
+ * place, upper floors are entered only by the stair, and the outline matches
+ * the floor below.
+ */
+export function floorChecks(model: BuildingModel): Issue[] {
+  const levels = levelsOf(model);
+  if (levels.length < 2) return [];
+  const out: Issue[] = [];
+  const here = activeLevel(model);
+  const floors = allFloors(model);
+  const stairsHere = coresOf(model).filter((c) => c.kind === 'stair');
+  if (!stairsHere.length)
+    out.push({ code: 'floor.no-stair', severity: 'error', message: `${levels[here]!.name} has no staircase. Every floor of a duplex needs the stair that connects it.`, entityIds: [] });
+  floors.forEach((f, i) => {
+    if (i === here) return;
+    for (const s of stairsHere) {
+      const o = (f.cores ?? []).find((c) => c.id === s.id);
+      if (!o) out.push({ code: 'floor.stair-missing', severity: 'error', message: `The staircase is missing on the ${levels[i]!.name.toLowerCase()}.`, entityIds: [s.id], at: s.at });
+      else if (Math.abs(o.at.x - s.at.x) > 5 || Math.abs(o.at.y - s.at.y) > 5 || o.rotation !== s.rotation)
+        out.push({ code: 'floor.stair-align', severity: 'error', message: `The staircase doesn't line up with the one on the ${levels[i]!.name.toLowerCase()}.`, entityIds: [s.id], at: s.at });
+    }
+  });
+  // Same outline as the ground floor.
+  const box = (m: BuildingModel) => {
+    const ext = m.walls.filter((w) => w.kind === 'external');
+    if (!ext.length) return '';
+    const xs = ext.flatMap((w) => [w.a.x, w.b.x]);
+    const ys = ext.flatMap((w) => [w.a.y, w.b.y]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map((n) => Math.round(n / 10)).join(',');
+  };
+  if (here > 0 && box(floors[0]!) !== box(model))
+    out.push({ code: 'floor.outline', severity: 'advisory', message: `${levels[here]!.name} doesn't have the same outer walls as the ground floor; check the walls carry down to the floor below.`, entityIds: [] });
+  // An upper floor has no door to the outside.
+  if (here > 0) {
+    const outside = model.openings.filter((o) => o.kind === 'door' && model.walls.find((w) => w.id === o.wallId)?.kind === 'external');
+    for (const o of outside) out.push({ code: 'floor.outside-door', severity: 'warning', message: `${o.label} opens to the outside on the ${levels[here]!.name.toLowerCase()}. Upper floors are reached by the stair (use a balcony door instead).`, entityIds: [o.id] });
   }
   return out;
 }

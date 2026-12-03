@@ -25,6 +25,10 @@ export function modelSummary(model: BuildingModel): string {
   const u = model.displayUnits;
   const lines: string[] = [];
   lines.push(`Design: ${model.name} · ${model.levelName} · revision ${model.revision}`);
+  if (model.levels?.length) {
+    const lv = model.levels.map((l, i) => `${i}: ${l.name}${i === (model.activeLevel ?? 0) ? ' (shown — every edit applies to this floor)' : ''}`).join('; ');
+    lines.push(`Building: ${model.buildingType === 'duplex' ? 'duplex / villa' : model.buildingType ?? 'house'} with floors ${lv}. Use switch_floor to work on another floor. The staircase is in the same place on every floor and moves on all of them together.`);
+  }
   lines.push(`Orientation: ${describeNorth(model)}. Units shown: ${u === 'ft-in' ? 'feet-inches' : 'mm'}. Room sizes are CLEAR (inside face to inside face).`);
   lines.push('');
   lines.push('ROOMS (id: name, kind, clear size width×depth on plan; walls by compass side). For blocks, "place" gives the gap from each side\'s outer face to the outer wall\'s inside face, and what it touches or faces on each side (gaps face to face):');

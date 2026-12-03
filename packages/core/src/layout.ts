@@ -5,12 +5,13 @@
  */
 import { applyOperation, hasAttachedToilet } from './kernel';
 import { roomClearRect } from './geometry';
-import { ModelError, blockWallId, parseBlockWallId, type BuildingModel, type Opening, type Room } from './model';
+import { ModelError, blockWallId, parseBlockWallId, type BuildingModel, type BuildingType, type Opening, type Room } from './model';
 import { parseOperation, type Operation } from './ops';
 import { buildableRect, buildingOuterRect } from './site';
 import { TEMPLATES, getTemplate } from './templates';
 import { sampleModel } from './seed';
 import { formatLength } from './units';
+import { FLOOR_NAMES } from './levels';
 
 const SQFT = 92903.04;
 /** How far a standard layout may be stretched or squeezed on each axis. */
@@ -131,14 +132,31 @@ export interface RoomCounts {
   floors?: number;
   /** Add a lift (only with more than one floor). */
   lift?: boolean;
+  /** Independent house, duplex / villa (a plan for each floor, private stair) or stilt + floors (common core). */
+  buildingType?: BuildingType;
+}
+
+/** A duplex or villa: a plan for each floor, the stair in the same place on all of them; the ground floor shown first. */
+export function makeFloors(input: BuildingModel, floors: number, notes: string[] = []): BuildingModel {
+  let m: BuildingModel = { ...structuredClone(input), buildingType: 'duplex', levels: [{ id: 'L0', name: FLOOR_NAMES[0]! }], activeLevel: 0, levelName: FLOOR_NAMES[0]! };
+  for (let i = 1; i < floors; i++) m = applyOperation(m, parseOperation('add_floor', {})).model;
+  m = applyOperation(m, parseOperation('switch_floor', { floor: 0 })).model;
+  notes.push(`${floors} floors (${FLOOR_NAMES.slice(0, floors).join(', ').toLowerCase()}), with the staircase in the same place on each`);
+  return m;
 }
 
 export function startDesign(templateId: string, siteOps: Operation[], name: string, counts: RoomCounts = {}): StartResult {
   const notes: string[] = [];
-  if (templateId === 'shell') counts = { floors: counts.floors, lift: counts.lift };
+  if (templateId === 'shell') counts = { floors: counts.floors, lift: counts.lift, buildingType: counts.buildingType };
+  const duplex = counts.buildingType === 'duplex' && (counts.floors ?? 2) > 1;
+  if (duplex) counts = { ...counts, floors: counts.floors ?? 2 };
   // Floors decide the stair; the lift is optional and only for more than one floor.
   if (counts.floors) counts = { ...counts, core: counts.floors > 1 ? (counts.lift ? 'both' : 'stair') : 'none' };
-  const withFloors = (m: BuildingModel): BuildingModel => (counts.floors ? { ...m, structure: { ...(m.structure ?? {}), floors: counts.floors } } : m);
+  const withFloors = (m0: BuildingModel): BuildingModel => {
+    const m = counts.floors ? { ...m0, structure: { ...(m0.structure ?? {}), floors: counts.floors } } : m0;
+    if (duplex) return makeFloors(m, counts.floors!, notes);
+    return counts.buildingType ? { ...m, buildingType: counts.buildingType } : m;
+  };
   if (counts.bedrooms && templateId === 'auto') templateId = `${counts.bedrooms}bhk`;
   const auto = templateId === 'auto';
   const first = getTemplate(auto ? '3bhk' : templateId);
